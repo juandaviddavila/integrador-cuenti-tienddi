@@ -258,6 +258,19 @@ router.post("/getConfigurations/:clave", async function (req, res) {
     fileManager.managerErrorApi(res, e);
   }
 });
+
+router.get("/getPlanEmpresa/:id_empresa", async function (req, res) {
+  try {
+    const r = await objIntegratorTienddiBl.getPlanEmpresa(
+      req.params.id_empresa,
+      req.query.id_plan,
+    );
+    res.json(r);
+  } catch (e) {
+    fileManager.managerErrorApi(res, e);
+  }
+});
+
 router.post("/activarPagos/:clave", async function (req, res) {
   try {
     if (

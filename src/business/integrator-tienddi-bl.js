@@ -1457,6 +1457,58 @@ $.getConfigurations = async (data) => {
   }
 };
 
+$.getPlanEmpresa = async (id_empresa, id_plan) => {
+  let conn = null;
+  try {
+    if (
+      id_plan === undefined ||
+      id_plan === null ||
+      String(id_plan).trim() === ""
+    ) {
+      throw new Error("id_plan es requerido");
+    }
+
+    const idPlanEncoded = encodeURIComponent(id_plan);
+    let cache =
+      "cache_plan_empresa_" + id_empresa + "_" + idPlanEncoded + "_fe";
+    let data_cache = await $.getFromCache(cache);
+    if (data_cache !== null) {
+      return data_cache;
+    }
+
+    let token = await $.getTokenEfimero(id_empresa);
+    const resp = await axios({
+      method: "get",
+      timeout: 1000 * 4,
+      url: `http://client-status.interna.cuenti.com/empresas/${encodeURIComponent(id_empresa)}/plan?id_plan=${idPlanEncoded}`,
+      headers: {
+        Accept: "application/json",
+        "x-auth-token-empresa": id_empresa,
+        Authorization: "Bearer " + token,
+      },
+    });
+
+    conn = await objGestorBd.getPool_bases();
+    const SQL = `
+      SELECT id_empresa, proceso_documentacion
+      FROM empresas
+      WHERE id_empresa = :id_empresa
+        AND proceso_documentacion IN (4, 6);
+    `;
+    const rows = await conn.query2(SQL, { id_empresa: id_empresa });
+    const data_plan = { ...resp.data, fe: rows.length > 0 };
+    await $.storeInCache(cache, data_plan, 12 * 60 * 60);
+    return data_plan;
+  } catch (error) {
+    console.error(error);
+    throw error;
+  } finally {
+    if (conn !== null) {
+      conn.end();
+    }
+  }
+};
+
 $.get_token_api_get = async (id_company) => {
   let cache = "cache_token_api" + id_company;
   let data_cache = await $.getFromCache(cache);
@@ -1729,7 +1781,7 @@ let validacionPagosCuentiPay = async function (
         let url =
           "http://solo-restaurantes.interna.cuenti.com/jServerj4ErpPro/com/j4ErpPro/server/api_sin_token/agregarPagoTransacionCuentiPay2";
 
-        url_emitir_fe = `https://balancer-1.cuenti.co/jServerj4ErpPro/api/token/generarFacturaElectronica/${row.id_transaccion}`;
+        url_emitir_fe = `http://solo-restaurantes.interna.cuenti.com/jServerj4ErpPro/api/token/generarFacturaElectronica/${row.id_transaccion}`;
 
         if (process.env.environment_data_base === "dev") {
           url =
