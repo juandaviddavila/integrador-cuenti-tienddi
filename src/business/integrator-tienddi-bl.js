@@ -1799,6 +1799,8 @@ let validacionPagosCuentiPay = async function (
           row.id_consecutivo = 0;
         }
         id_empresa = row.id_empresa;
+        // The ERP records the payment only with the API token of the body company (audit C6).
+        const api_empresa = await $.get_token_api_get(row.id_empresa);
         //registramos el recibo de caja
         let config = {
           method: "post",
@@ -1808,6 +1810,7 @@ let validacionPagosCuentiPay = async function (
             Accept: "application/json",
             "Content-Type": "application/json",
             "X-Auth-Token-Empresa": row.id_empresa,
+            "X-Auth-Token-api": api_empresa,
             "x-auth-id-sucursal": row.id_sucursal,
             Authorization: "Bearer " + token,
           },
