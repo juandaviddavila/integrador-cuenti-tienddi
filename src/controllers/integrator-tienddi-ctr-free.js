@@ -1148,6 +1148,177 @@ router.get(
   },
 );
 
+router.get(
+  "/get_existencias",
+  queue_express({
+    activeLimit: 2,
+    queuedLimit: 10,
+    rejectHandler: (req, res) => {
+      res.status(500);
+      res.json({
+        status: 500,
+        error: "Intente más tarde cola de procesamiento muy llena test",
+      });
+    },
+  }),
+  async function (req, res) {
+    try {
+      if (
+        req.headers["clave"] !==
+        "jdoaosdoieokoi4oi4o34o234sd485484DWjhhcv5897444343434==="
+      ) {
+        return res.json({
+          type: 0,
+          message: "clave mala",
+        });
+      }
+
+      const idProductos = Array.isArray(req.query.id_producto)
+        ? req.query.id_producto
+        : [req.query.id_producto];
+      if (
+        idProductos.length === 0 ||
+        idProductos.length > 10 ||
+        idProductos.some(
+          (id_producto) =>
+            typeof id_producto !== "string" || id_producto.trim() === "",
+        )
+      ) {
+        return res.status(400).json({
+          type: 0,
+          message: "Envía entre 1 y 10 valores id_producto.",
+        });
+      }
+
+      let r = await objIntegratorTienddiBl.get_existencias(
+        req.headers["id-company"],
+        req.query.id_sucursal,
+        idProductos,
+      );
+      res.json(r);
+    } catch (e) {
+      fileManager.managerErrorApi(res, e);
+    }
+  },
+);
+
+router.get(
+  "/get_conciliacion_pagos",
+  queue_express({
+    activeLimit: 2,
+    queuedLimit: 10,
+    rejectHandler: (req, res) => {
+      res.status(500);
+      res.json({
+        status: 500,
+        error: "Intente más tarde cola de procesamiento muy llena test",
+      });
+    },
+  }),
+  async function (req, res) {
+    try {
+      if (
+        req.headers["clave"] !==
+        "jdoaosdoieokoi4oi4o34o234sd485484DWjhhcv5897444343434==="
+      ) {
+        return res.json({
+          type: 0,
+          message: "clave mala",
+        });
+      }
+
+      const { es_activo, id_sucursal, fecha1, fecha2 } = req.query;
+      if (
+        [es_activo, id_sucursal, fecha1, fecha2].some(
+          (value) => typeof value !== "string" || value.trim() === "",
+        )
+      ) {
+        return res.status(400).json({
+          type: 0,
+          message: "Envía es_activo, id_sucursal, fecha1 y fecha2.",
+        });
+      }
+
+      const r = await objIntegratorTienddiBl.get_conciliacion_pagos(
+        req.headers["id-company"],
+        es_activo,
+        id_sucursal,
+        fecha1,
+        fecha2,
+      );
+      res.json(r);
+    } catch (e) {
+      if (e instanceof RangeError) {
+        return res.status(400).json({
+          type: 0,
+          message: e.message,
+        });
+      }
+      fileManager.managerErrorApi(res, e);
+    }
+  },
+);
+
+router.get(
+  "/get_cartera_por_tercero",
+  queue_express({
+    activeLimit: 2,
+    queuedLimit: 10,
+    rejectHandler: (req, res) => {
+      res.status(500);
+      res.json({
+        status: 500,
+        error: "Intente más tarde cola de procesamiento muy llena test",
+      });
+    },
+  }),
+  async function (req, res) {
+    try {
+      if (
+        req.headers["clave"] !==
+        "jdoaosdoieokoi4oi4o34o234sd485484DWjhhcv5897444343434==="
+      ) {
+        return res.json({
+          type: 0,
+          message: "clave mala",
+        });
+      }
+
+      const { id_cliente, tipo } = req.query;
+      if (typeof id_cliente !== "string" || id_cliente.trim() === "") {
+        return res.status(400).json({
+          type: 0,
+          message: "Envía un id_cliente válido.",
+        });
+      }
+      if (
+        typeof tipo !== "string" ||
+        !["ventas", "compras"].includes(tipo.trim().toLowerCase())
+      ) {
+        return res.status(400).json({
+          type: 0,
+          message: "Envía tipo=ventas o tipo=compras.",
+        });
+      }
+
+      const r = await objIntegratorTienddiBl.get_cartera_por_tercero(
+        req.headers["id-company"],
+        id_cliente,
+        tipo,
+      );
+      res.json(r);
+    } catch (e) {
+      if (e instanceof RangeError) {
+        return res.status(400).json({
+          type: 0,
+          message: e.message,
+        });
+      }
+      fileManager.managerErrorApi(res, e);
+    }
+  },
+);
+
 
 const LISTA_IDENTIFICACIONES = [
   { "id_tipo_identificacion": 1, "nombre": "Registro civil", "codigo": "11", "es_activo": 1, "abreviatura": "RC", "pais": "general" },

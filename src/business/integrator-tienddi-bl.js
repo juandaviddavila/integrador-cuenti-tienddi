@@ -3744,5 +3744,238 @@ $.actualizarPedidoVictor = async (id_company, id_transacion, id_documento) => {
   }
 };
 
+$.get_category = async (id_company) => {
+  let conn = null;
+  try {
+    conn = await objGestorBd.getConnectionEmpresa(id_company);
+
+    let SQlCategoria = objGestorSQL.getSqlNombre(
+      "integrador_tienddi",
+      "list_categorias",
+    );
+    return await conn.query2(SQlCategoria, {});
+  } catch (error) {
+    console.error(error);
+    throw error;
+  } finally {
+    if (conn !== null) {
+      console.log("cierre conexion " + conn.threadId);
+      // conn.end();
+      conn.release(); //release to pool
+    }
+  }
+};
+
+$.get_existencias = async (id_company, id_sucursal, id_productos) => {
+  const productos = Array.isArray(id_productos) ? id_productos : [id_productos];
+  if (
+    productos.length === 0 ||
+    productos.length > 10 ||
+    productos.some(
+      (id_producto) =>
+        id_producto === undefined ||
+        id_producto === null ||
+        (typeof id_producto === "string" && id_producto.trim() === ""),
+    )
+  ) {
+    throw new RangeError("Debe enviar entre 1 y 10 id_producto");
+  }
+
+  let conn = null;
+  try {
+    conn = await objGestorBd.getConnectionEmpresa(id_company);
+
+    const parametros = { id_sucursal: id_sucursal };
+    const placeholders = productos.map((id_producto, index) => {
+      const parametro = `id_producto_${index}`;
+      parametros[parametro] = id_producto;
+      return `:${parametro}`;
+    });
+    const SQL = `
+      SELECT \`id_producto\`, \`existencias\`
+      FROM \`inv_producto_sucursal\`
+      WHERE \`id_sucursal\`=:id_sucursal
+        AND \`id_producto\` IN (${placeholders.join(", ")});
+    `;
+    return await conn.query2(SQL, parametros);
+  } catch (error) {
+    console.error(error);
+    throw error;
+  } finally {
+    if (conn !== null) {
+      console.log("cierre conexion " + conn.threadId);
+      // conn.end();
+      conn.release(); //release to pool
+    }
+  }
+};
+
+$.get_conciliacion_pagos = async (
+  id_company,
+  es_activo,
+  id_sucursal,
+  fecha1,
+  fecha2,
+) => {
+  const inicio = moment.utc(fecha1, moment.ISO_8601, true);
+  const fin = moment.utc(fecha2, moment.ISO_8601, true);
+  const maximoRangoMs = 30 * 24 * 60 * 60 * 1000;
+  if (
+    !inicio.isValid() ||
+    !fin.isValid() ||
+    fin.isBefore(inicio) ||
+    fin.diff(inicio) > maximoRangoMs
+  ) {
+    throw new RangeError(
+      "El rango de fechas debe ser válido y no puede superar 30 días.",
+    );
+  }
+
+  const cacheParams = JSON.stringify({
+    id_company,
+    es_activo,
+    id_sucursal,
+    fecha1,
+    fecha2,
+  });
+  const cache =
+    "cache_get_conciliacion_pagos_" +
+    crypto.createHash("sha256").update(cacheParams).digest("hex");
+  const data_cache = await $.getFromCache(cache);
+  if (data_cache !== null) {
+    return data_cache;
+  }
+
+  let conn = null;
+  try {
+    conn = await objGestorBd.getConnectionEmpresa(id_company);
+    const SQL = `
+      SELECT
+        cex.total_diferencia_inventarios AS totalDiferenciaInventarios,
+        cex.descuadre_inventarios AS descuadreInventarios,
+        cex.modelo_nuevo,
+        cex.uuid,
+        c.id_conciliacio_pago,
+        c.id_empleado,
+        c.json,
+        c.id_empleado_master,
+        c.id_banco,
+        c.nota,
+        c.fecha_registro,
+        c.es_activo,
+        em.nombre_completo AS empleado_master,
+        e.nombre_completo AS empleado,
+        b.nombre AS banco,
+        cex.efectivo_sistema,
+        cex.efectivo_caja,
+        cex.es_descuadre_efectivo
+      FROM transacion_conciliacion_pagos c
+      LEFT JOIN adm_banco b ON (c.id_banco = b.id_banco)
+      LEFT JOIN adm_empleados e ON (e.id_empleado = c.id_empleado)
+      INNER JOIN adm_empleados em ON (em.id_empleado = c.id_empleado_master)
+      LEFT JOIN transacion_conciliacion_pagos_ex cex
+        ON (c.id_conciliacio_pago = cex.id_conciliacio_pago)
+      WHERE c.es_activo = :es_activo
+        AND c.id_sucursal = :id_sucursal
+        AND c.fecha_registro BETWEEN :fecha1 AND :fecha2;
+    `;
+    const rows = await conn.query2(SQL, {
+      es_activo,
+      id_sucursal,
+      fecha1,
+      fecha2,
+    });
+    await $.storeInCache(cache, rows, 10 * 60);
+    return rows;
+  } catch (error) {
+    console.error(error);
+    throw error;
+  } finally {
+    if (conn !== null) {
+      console.log("cierre conexion " + conn.threadId);
+      conn.release();
+    }
+  }
+};
+
+$.get_cartera_por_tercero = async (id_company, id_cliente, tipo) => {
+  const tipoCartera = typeof tipo === "string" ? tipo.trim().toLowerCase() : "";
+  if (tipoCartera !== "ventas" && tipoCartera !== "compras") {
+    throw new RangeError("El tipo debe ser 'ventas' o 'compras'.");
+  }
+
+  const filtroTipoDocumento = tipoCartera === "ventas" ? "IN (1, 9)" : "= 7";
+  const cacheParams = JSON.stringify({
+    id_company,
+    id_cliente,
+    tipo: tipoCartera,
+  });
+  const cache =
+    "cache_get_cartera_por_tercero_" +
+    crypto.createHash("sha256").update(cacheParams).digest("hex");
+  const data_cache = await $.getFromCache(cache);
+  if (data_cache !== null) {
+    return data_cache;
+  }
+
+  let conn = null;
+  try {
+    conn = await objGestorBd.getConnectionEmpresa(id_company);
+    const SQL = `
+      SELECT
+        e.id_transacion,
+        e.tipoDocumento,
+        CONCAT(IFNULL(e.prefijo, ''), e.nFactura) AS documento_numero,
+        e.n_transacion,
+        e.fecha_registro,
+        e.fecha_vencimiento,
+        ROUND(e.total_neto, 2) AS total_neto,
+        ROUND(e.total_deuda, 2) AS total_deuda,
+        ROUND(e.total_abono, 2) AS total_abono,
+        ROUND(e.total_deuda - e.total_abono, 2) AS saldo_pendiente,
+        DATEDIFF(
+          DATE(CONVERT_TZ(NOW(), '+00:00', '-05:00')),
+          e.fecha_vencimiento
+        ) AS dias_mora,
+        c.id_cliente,
+        c.nombre_cliente,
+        c.identificacion,
+        c.telefono2 AS movil,
+        c.email1 AS email,
+        IF(
+          qr.codeUnicoQr IS NULL,
+          NULL,
+          CONCAT('https://app.cuenti.co/j4.htm?i=', qr.codeUnicoQr)
+        ) AS enlace_publico
+      FROM transacion_encabezado e
+      JOIN adm_cliente c ON c.id_cliente = e.id_cliente
+      LEFT JOIN transacion_codigos_qr qr ON qr.id_transacion = e.id_transacion
+      WHERE e.id_cliente = :id_cliente
+        AND e.id_cliente > 2
+        AND c.cliente_predeterminado=0
+        AND e.tipoDocumento ${filtroTipoDocumento}
+        AND e.es_nula = 0
+        AND e.es_activo = 1
+        AND e.fecha_registro >= DATE_SUB(
+          DATE(CONVERT_TZ(NOW(), '+00:00', '-05:00')),
+          INTERVAL 1 YEAR
+        )
+        AND ROUND(e.total_deuda - e.total_abono, 2) > 0
+      ORDER BY e.fecha_vencimiento, e.id_transacion
+      LIMIT 200;
+    `;
+    const rows = await conn.query2(SQL, { id_cliente });
+    await $.storeInCache(cache, rows, 5 * 60);
+    return rows;
+  } catch (error) {
+    console.error(error);
+    throw error;
+  } finally {
+    if (conn !== null) {
+      console.log("cierre conexion " + conn.threadId);
+      conn.release();
+    }
+  }
+};
 // Exportamos
 module.exports = $;
